@@ -40,7 +40,13 @@
     <!-- Man khoi dong kieu YouTube Kids: ngoi sao chay doc thanh cau vong.
          Viet thang trong HTML (khong qua React) de hien NGAY khi mo app,
          truoc ca khi bundle JS tai xong. Chi dung CSS ma Chromium 79 (LG
-         webOS 6) hieu: khong `inset`, khong flex `gap`. -->
+         webOS 6) hieu: khong `inset`, khong flex `gap`.
+
+         MUOT TREN TV: moi chuyen dong chi la `transform` / `opacity` chay bang
+         transition / animation cua CSS -> luong ghep hinh (GPU) tu chay. Truoc
+         day JS day ngoi sao tung khung hinh, ma dung luc nay luong chinh dang
+         ban nap + chay bundle: CPU cua TV yeu nen sao khung lai roi nhay coc.
+         DUNG doi lai thanh requestAnimationFrame, left hay width. -->
     <style>
       #splash {
         position: fixed;
@@ -62,6 +68,7 @@
         font-size: 9.5px;
         font-size: clamp(9.5px, 1.4vw, 20px);
         transition: opacity 250ms ease;
+        will-change: opacity;
       }
       #splash.sp-out {
         opacity: 0;
@@ -76,6 +83,7 @@
         height: 2.7em;
         margin-right: 1.6em;
         animation: sp-wobble 0.7s ease-in-out infinite alternate;
+        will-change: transform;
       }
       .sp-bar {
         position: relative;
@@ -90,14 +98,17 @@
         bottom: 0;
         left: 0;
       }
+      /* Cat phan cau vong chua chay toi (xem .sp-fill) */
       .sp-track {
+        overflow: hidden;
         background: #9a9aa3;
       }
-      /* scaleX thay vi width: re cho GPU, va dai cau vong co lai theo do dai
-         phan da chay -> phan dau luon co du 6 mau ngay sau ngoi sao */
+      /* Dai cau vong dai bang ca thanh, giau ben trai roi TRUOT vao cung nhip voi
+         ngoi sao -> dau dai luon co du 6 mau ngay sau sao. Khong dung scaleX:
+         TV phai ve lai dai mau moi khung hinh. */
       .sp-fill {
-        transform-origin: 0 50%;
-        transform: scaleX(0);
+        transform: translateX(-100%);
+        will-change: transform;
         background: linear-gradient(
           90deg,
           #ff1a3c 0%,
@@ -110,16 +121,35 @@
         );
       }
       /* Lop rong bang thanh: dich translateX(p*100%) = p * be rong thanh */
-      .sp-head,
-      .sp-fx {
+      .sp-head {
         position: absolute;
         top: 50%;
         left: 0;
         width: 100%;
         height: 0;
-      }
-      .sp-head {
         will-change: transform;
+      }
+      /* Chang 1 — dang mo app: nhanh luc dau roi cham dan, khong cham dich. */
+      #splash.sp-run .sp-fill,
+      #splash.sp-run .sp-head {
+        transition: transform 6s cubic-bezier(0.2, 0.7, 0.4, 1);
+      }
+      #splash.sp-run .sp-fill {
+        transform: translateX(-8%);
+      }
+      #splash.sp-run .sp-head {
+        transform: translateX(92%);
+      }
+      /* Chang 2 — app san sang: tu CHO DANG DUNG phong not toi dich. */
+      #splash.sp-go .sp-fill,
+      #splash.sp-go .sp-head {
+        transition: transform 550ms cubic-bezier(0.3, 0.3, 0.4, 1);
+      }
+      #splash.sp-go .sp-fill {
+        transform: translateX(0);
+      }
+      #splash.sp-go .sp-head {
+        transform: translateX(100%);
       }
       .sp-star {
         position: absolute;
@@ -128,6 +158,7 @@
         width: 5.4em;
         height: 5.4em;
         animation: sp-bob 0.32s ease-in-out infinite alternate;
+        will-change: transform;
       }
       .sp-star svg,
       .sp-play {
@@ -144,7 +175,54 @@
         position: absolute;
         background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 0C13 9 15 11 24 12C15 13 13 15 12 24C11 15 9 13 0 12C9 11 11 9 12 0Z' fill='%23ffc93c'/%3E%3C/svg%3E")
           center / contain no-repeat;
-        animation: sp-twinkle 1s ease-out forwards;
+        opacity: 0;
+        animation: sp-twinkle 0.9s linear infinite;
+        will-change: transform, opacity;
+      }
+      /* Nam hat co dinh bay theo ngoi sao va troi nguoc ve sau — khong tao / xoa
+         phan tu trong luc chay. Tre >= 0.3s: luc dau sao con sat nut phat. */
+      .sp-spark:nth-child(1) {
+        left: -3.4em;
+        top: -2.1em;
+        width: 1.5em;
+        height: 1.5em;
+        animation-delay: 0.3s;
+      }
+      .sp-spark:nth-child(2) {
+        left: -3.1em;
+        top: 0.9em;
+        width: 1.1em;
+        height: 1.1em;
+        animation-delay: 0.48s;
+      }
+      .sp-spark:nth-child(3) {
+        left: -4em;
+        top: -0.9em;
+        width: 0.8em;
+        height: 0.8em;
+        animation-delay: 0.66s;
+      }
+      .sp-spark:nth-child(4) {
+        left: -3.7em;
+        top: 1.5em;
+        width: 0.7em;
+        height: 0.7em;
+        animation-delay: 0.84s;
+      }
+      .sp-spark:nth-child(5) {
+        left: -3.2em;
+        top: -2.7em;
+        width: 0.9em;
+        height: 0.9em;
+        animation-delay: 1.02s;
+      }
+      #splash.sp-done .sp-spark {
+        animation: none;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .sp-spark {
+          display: none;
+        }
       }
       @keyframes sp-bob {
         from {
@@ -172,15 +250,15 @@
       }
       @keyframes sp-twinkle {
         0% {
-          transform: scale(0) rotate(0deg);
+          transform: translateX(0) scale(0);
           opacity: 1;
         }
-        35% {
-          transform: scale(1) rotate(40deg);
+        30% {
+          transform: translateX(-1.4em) scale(1) rotate(35deg);
           opacity: 1;
         }
         100% {
-          transform: scale(0.2) rotate(110deg);
+          transform: translateX(-4.6em) scale(0.2) rotate(110deg);
           opacity: 0;
         }
       }
@@ -201,10 +279,13 @@
           />
         </svg>
         <div class="sp-bar">
-          <div class="sp-track"></div>
-          <div class="sp-fill" id="sp-fill"></div>
-          <div class="sp-fx" id="sp-fx"></div>
-          <div class="sp-head" id="sp-head">
+          <div class="sp-track"><div class="sp-fill"></div></div>
+          <div class="sp-head">
+            <i class="sp-spark"></i>
+            <i class="sp-spark"></i>
+            <i class="sp-spark"></i>
+            <i class="sp-spark"></i>
+            <i class="sp-spark"></i>
             <div class="sp-star">
               <svg viewBox="-8 -8 116 116">
                 <defs>
@@ -256,102 +337,58 @@
     </div>
     <script>
       /*
-       * Dieu khien man khoi dong. React goi window.__kidtubeSplashDone() khi
-       * khoi dong xong (lib/splash.ts):
-       *   - Chua xong: sao chay deu toi 70% roi cham dan ve ~94%, khong bao
-       *     gio cham dich khi app chua san sang.
-       *   - Xong som: van chay het thanh dung luc MIN_MS — be phai KIP thay
-       *     ngoi sao chay (mo app nhanh qua thi chi loe len mot cai).
-       *   - Xong muon: phong nhanh not phan con lai.
-       * Toi dich: sao nhay len mot cai, man mo dan roi bi go khoi trang.
+       * Dieu khien man khoi dong — chi GAN LOP, chuyen dong do CSS lo (xem ghi
+       * chu o phan <style>). React goi window.__kidtubeSplashDone() khi khoi
+       * dong xong (lib/splash.ts):
+       *   sp-run  -> sao chay, cang ve cuoi cang cham, dung o 92%
+       *   sp-go   -> app san sang: phong not tu cho dang dung
+       *   sp-done -> toi dich, sao nhay len mot cai
+       *   sp-out  -> mo dan roi go khoi trang
        * Viet ES5 tran (khong =>, ?.): chay truoc bundle, tren trinh duyet TV.
        */
       ;(function () {
         var el = document.getElementById('splash')
         if (!el) return
-        var fill = document.getElementById('sp-fill')
-        var head = document.getElementById('sp-head')
-        var fx = document.getElementById('sp-fx')
 
-        var MIN_MS = 650
+        // App mo nhanh may thi be cung phai KIP thay ngoi sao chay.
+        var MIN_MS = 400
+        // Khop thoi luong transition cua .sp-go
+        var GO_MS = 550
         // Khong bao gio ket o day: bundle loi / API treo thi van go man nay
         // sau 15s de lo spinner "Đang mở…" cua App ben duoi.
         var GIVE_UP_MS = 15000
-        var calm =
-          !!window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-        var start = performance.now()
-        var last = start
-        var p = 0
-        var ready = false
-        var finished = false
-        var nextSpark = 0
+        var start = Date.now()
+        var going = false
 
-        function spark() {
-          var s = document.createElement('i')
-          // Hat to nam sat ngoi sao, hat nho rot lai xa hon
-          var near = Math.random()
-          var size = 0.5 + near * 1.3
-          s.className = 'sp-spark'
-          s.style.width = size + 'em'
-          s.style.height = size + 'em'
-          // Rai phia SAU ngoi sao, ca tren lan duoi thanh
-          s.style.left = 'calc(' + p * 100 + '% - ' + (1.4 + (1 - near) * 3 + size / 2) + 'em)'
-          s.style.top = Math.random() * 4.6 - 2.5 - size / 2 + 'em'
-          fx.appendChild(s)
-          setTimeout(function () {
-            if (s.parentNode) s.parentNode.removeChild(s)
-          }, 1050)
+        function add(name) {
+          el.className += ' ' + name
         }
 
-        function finish() {
-          if (finished) return
-          finished = true
-          el.className += ' sp-done'
+        function go() {
+          if (going) return
+          going = true
+          add('sp-go')
           setTimeout(function () {
-            el.className += ' sp-out'
+            add('sp-done')
             setTimeout(function () {
-              if (el.parentNode) el.parentNode.removeChild(el)
-            }, 300)
-          }, 200)
+              add('sp-out')
+              setTimeout(function () {
+                if (el.parentNode) el.parentNode.removeChild(el)
+              }, 300)
+            }, 200)
+          }, GO_MS)
         }
 
-        function frame(now) {
-          if (finished) return
-          // Tab bi an thi rAF dung — quay lai khong duoc nhay coc mot phat
-          var dt = Math.min(now - last, 64)
-          last = now
-          var t = now - start
-          var before = p
-
-          if (ready) {
-            var remain = MIN_MS - t
-            p += remain > 0 ? ((1 - p) / remain) * dt : dt / 400
-          } else if (p < 0.7) {
-            p = Math.min(0.7, p + dt / MIN_MS)
-          } else {
-            p += (0.94 - p) * Math.min(1, dt / 2500)
-          }
-          if (p > 1) p = 1
-
-          fill.style.transform = 'scaleX(' + p + ')'
-          head.style.transform = 'translateX(' + p * 100 + '%)'
-
-          // p < 0.08: sao con o dau thanh, hat se rot de len nut phat
-          if (!calm && p > before && p > 0.08 && now >= nextSpark) {
-            spark()
-            nextSpark = now + 40 + Math.random() * 40
-          }
-
-          if (p >= 1) finish()
-          else requestAnimationFrame(frame)
-        }
+        // Doc offsetWidth de trinh duyet chot vi tri xuat phat truoc — khong thi
+        // no gop hai trang thai lam mot va bo qua transition.
+        void el.offsetWidth
+        add('sp-run')
 
         window.__kidtubeSplashDone = function () {
-          ready = true
+          setTimeout(go, Math.max(0, MIN_MS - (Date.now() - start)))
         }
-        setTimeout(finish, GIVE_UP_MS)
-        requestAnimationFrame(frame)
+        setTimeout(go, GIVE_UP_MS)
       })()
     </script>
     <div id="root"></div>
