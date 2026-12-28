@@ -1,7 +1,7 @@
 {
   "name": "kidtube-home",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Self-hosted YouTube Kids-style app for Raspberry Pi homelab",
   "workspaces": [
     "apps/api",

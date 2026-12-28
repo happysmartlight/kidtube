@@ -54,7 +54,7 @@ export const env = {
   /** Cap chat luong khi tai offline. */
   downloadMaxHeight: int('DOWNLOAD_MAX_HEIGHT', 720),
 
-  appVersion: '0.1.0',
+  appVersion: '0.2.0',
   /**
    * Commit va thoi diem build, do Dockerfile nhet vao (ARG GIT_COMMIT/BUILD_TIME).
    * Rong khi chay o che do dev hoac khi ai do build tay ma khong truyen args —
