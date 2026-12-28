@@ -29,6 +29,13 @@ export const INITIAL_STATE: PlayerState = {
   buffering: false,
 }
 
+/**
+ * Bao thoi gian dang phat 4 lan/giay. Truoc day bao theo tung khung hinh
+ * (requestAnimationFrame): ca trang xem video ve lai 60 lan/giay, TV va dien
+ * thoai cu nong may — ma thanh tua chay cham den muc mat khong thay khac.
+ */
+const TIME_POLL_MS = 250
+
 export interface PlayerCallbacks {
   onState: (state: PlayerState) => void
   /** Video da phat het. Adapter PHAI goi truoc khi de endscreen cua YouTube hien. */
@@ -65,9 +72,13 @@ export class LocalPlayer implements PlayerAdapter {
   private el: HTMLVideoElement | null = null
   private cb: PlayerCallbacks | null = null
   private state: PlayerState = { ...INITIAL_STATE }
-  private raf: number | null = null
+  private poll: number | null = null
 
-  constructor(private readonly src: string) {}
+  constructor(
+    private readonly src: string,
+    /** Phat tu giay nay (xem tiep). */
+    private readonly startSec = 0,
+  ) {}
 
   async mount(container: HTMLElement, cb: PlayerCallbacks): Promise<void> {
     this.cb = cb
@@ -91,6 +102,9 @@ export class LocalPlayer implements PlayerAdapter {
       // Tat phu de neu file co nhung san (yt-dlp hien khong nhung, nhung
       // file cu / tai tay thi co the co) — dong bo voi player YouTube.
       for (const t of Array.from(video.textTracks)) t.mode = 'disabled'
+      if (this.startSec > 0 && this.startSec < video.duration - 1) {
+        video.currentTime = this.startSec
+      }
       this.patch({ ready: true, duration: video.duration })
     })
     video.addEventListener('play', () => this.patch({ playing: true }))
@@ -108,13 +122,9 @@ export class LocalPlayer implements PlayerAdapter {
     container.appendChild(video)
     this.el = video
 
-    // Vong lap cap nhat thoi gian. `timeupdate` cua trinh duyet chi ban
-    // ~4 lan/giay nen thanh tien do bi giat; rAF cho chuyen dong muot.
-    const loop = (): void => {
+    this.poll = window.setInterval(() => {
       if (this.el) this.patch({ time: this.el.currentTime })
-      this.raf = requestAnimationFrame(loop)
-    }
-    this.raf = requestAnimationFrame(loop)
+    }, TIME_POLL_MS)
 
     try {
       await video.play()
@@ -155,7 +165,10 @@ export class LocalPlayer implements PlayerAdapter {
   seek(seconds: number): void {
     if (!this.el) return
     const d = this.el.duration || 0
-    this.el.currentTime = Math.max(0, d > 0 ? Math.min(seconds, d - 0.3) : seconds)
+    const target = Math.max(0, d > 0 ? Math.min(seconds, d - 0.3) : seconds)
+    this.el.currentTime = target
+    // Thanh tua nhay NGAY, khong doi toi lan bao thoi gian ke tiep.
+    this.patch({ time: target })
   }
 
   seekBy(delta: number): void {
@@ -181,8 +194,8 @@ export class LocalPlayer implements PlayerAdapter {
   }
 
   destroy(): void {
-    if (this.raf !== null) cancelAnimationFrame(this.raf)
-    this.raf = null
+    if (this.poll !== null) window.clearInterval(this.poll)
+    this.poll = null
     if (this.el) {
       this.el.pause()
       // Xoa src va goi load() de trinh duyet nha ket noi ngay,
@@ -203,6 +216,7 @@ export class LocalPlayer implements PlayerAdapter {
 /** Kieu toi thieu cua YT IFrame API — chi phan ta thuc su dung. */
 interface YTPlayer {
   playVideo(): void
+  loadVideoById(videoId: string, startSeconds?: number): void
   pauseVideo(): void
   seekTo(seconds: number, allowSeekAhead: boolean): void
   getCurrentTime(): number
@@ -269,6 +283,8 @@ function loadYouTubeApi(): Promise<YTNamespace> {
 
   apiPromise = new Promise<YTNamespace>((resolve, reject) => {
     const timer = setTimeout(() => {
+      // Cho phep thu lai: giu promise hong thi moi video sau do deu loi theo.
+      apiPromise = null
       reject(new Error('Quá thời gian chờ tải YouTube API. Kiểm tra kết nối mạng.'))
     }, 20_000)
 
@@ -292,18 +308,32 @@ function loadYouTubeApi(): Promise<YTNamespace> {
   return apiPromise
 }
 
+/** Tai san script YouTube luc be con dang chon — video dau tien mo nhanh hon. */
+export function warmYouTubeApi(): void {
+  loadYouTubeApi().catch(() => {
+    /* mat mang — luc mo video se thu lai va bao loi o do */
+  })
+}
+
 export class YouTubePlayer implements PlayerAdapter {
   readonly kind = 'youtube' as const
   private player: YTPlayer | null = null
   private cb: PlayerCallbacks | null = null
   private state: PlayerState = { ...INITIAL_STATE }
-  private raf: number | null = null
+  private poll: number | null = null
   private destroyed = false
+  /** Con duoc thu lai tu dau khong — xem onError. */
+  private canRestart = false
 
-  constructor(private readonly youtubeId: string) {}
+  constructor(
+    private readonly youtubeId: string,
+    /** Phat tu giay nay (xem tiep). */
+    private readonly startSec = 0,
+  ) {}
 
   async mount(container: HTMLElement, cb: PlayerCallbacks): Promise<void> {
     this.cb = cb
+    this.canRestart = this.startSec > 0
 
     let YT: YTNamespace
     try {
@@ -335,6 +365,7 @@ export class YouTubePlayer implements PlayerAdapter {
         autoplay: 1,
         cc_load_policy: 0, // khong du de tat phu de — xem hideCaptions
         origin: window.location.origin,
+        ...(this.startSec > 0 ? { start: Math.floor(this.startSec) } : {}),
       },
       events: {
         onReady: (e: { target: YTPlayer }) => {
@@ -366,7 +397,10 @@ export class YouTubePlayer implements PlayerAdapter {
             return
           }
 
-          if (e.data === S.PLAYING) hideCaptions(e.target)
+          if (e.data === S.PLAYING) {
+            this.canRestart = false
+            hideCaptions(e.target)
+          }
 
           this.patch({
             playing: e.data === S.PLAYING,
@@ -375,7 +409,15 @@ export class YouTubePlayer implements PlayerAdapter {
           })
         },
 
-        onError: (e: { data: number }) => {
+        onError: (e: { data: number; target: YTPlayer }) => {
+          // Ma 5 khi dang "xem tiep" ma chua phat duoc giay nao: YouTube khong
+          // chiu phat tu giua. Phat tu dau con hon hien man loi — ma lan sau
+          // mo lai cung loi y het vi vi tri van con do.
+          if (e.data === 5 && this.canRestart) {
+            this.canRestart = false
+            e.target.loadVideoById(this.youtubeId, 0)
+            return
+          }
           // 101 va 150 deu la "chu kenh khong cho nhung" — rat pho bien voi
           // cac kenh tre em lon (Cocomelon, Super Simple Songs...).
           const embedBlocked = e.data === 101 || e.data === 150
@@ -384,17 +426,14 @@ export class YouTubePlayer implements PlayerAdapter {
       },
     })
 
-    const loop = (): void => {
-      if (this.player && this.state.ready) {
-        try {
-          this.patch({ time: this.player.getCurrentTime() })
-        } catch {
-          // Player dang bi thao — bo qua.
-        }
+    this.poll = window.setInterval(() => {
+      if (!this.player || !this.state.ready) return
+      try {
+        this.patch({ time: this.player.getCurrentTime() })
+      } catch {
+        // Player dang bi thao — bo qua.
       }
-      this.raf = requestAnimationFrame(loop)
-    }
-    this.raf = requestAnimationFrame(loop)
+    }, TIME_POLL_MS)
   }
 
   private patch(partial: Partial<PlayerState>): void {
@@ -434,7 +473,10 @@ export class YouTubePlayer implements PlayerAdapter {
   seek(seconds: number): void {
     try {
       const d = this.state.duration
-      this.player?.seekTo(Math.max(0, d > 0 ? Math.min(seconds, d - 0.3) : seconds), true)
+      const target = Math.max(0, d > 0 ? Math.min(seconds, d - 0.3) : seconds)
+      this.player?.seekTo(target, true)
+      // Cap nhat NGAY: bam ⏩ hai lan lien thi lan sau phai cong tiep tu day.
+      this.patch({ time: target })
     } catch {
       /* chua san sang */
     }
@@ -470,8 +512,8 @@ export class YouTubePlayer implements PlayerAdapter {
 
   destroy(): void {
     this.destroyed = true
-    if (this.raf !== null) cancelAnimationFrame(this.raf)
-    this.raf = null
+    if (this.poll !== null) window.clearInterval(this.poll)
+    this.poll = null
     try {
       this.player?.destroy()
     } catch {

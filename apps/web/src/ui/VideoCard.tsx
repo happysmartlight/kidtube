@@ -23,6 +23,7 @@ export function VideoCard({
       ringColor={ringColor}
       onClick={() => onSelect(video)}
       aria-label={`Xem: ${video.title}`}
+      data-video-id={video.id}
     >
       <div className="kcard-thumb">
         {video.thumbnail ? (

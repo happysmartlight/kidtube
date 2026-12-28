@@ -68,10 +68,12 @@ interface RequestOptions {
   method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'
   body?: unknown
   signal?: AbortSignal
+  /** Van gui xong du trang dang dong / tablet vua tat man hinh. */
+  keepalive?: boolean
 }
 
 async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
-  const { method = 'GET', body, signal } = opts
+  const { method = 'GET', body, signal, keepalive } = opts
 
   const headers: Record<string, string> = {}
   // CHI dat content-type khi that su co body. Backend coi body rong la {},
@@ -84,6 +86,7 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
     body: body === undefined ? undefined : JSON.stringify(body),
     credentials: 'same-origin', // cookie phien cua bo me
     signal,
+    keepalive,
   })
 
   const text = await res.text()
@@ -179,6 +182,18 @@ export interface PlaybackInfo {
   related: KidVideo[]
   autoplay?: boolean
   autoplayMax?: number
+  /** Xem tiep tu giay nay (0 = tu dau). Khong co khi `blocked`. */
+  resumeSec?: number
+}
+
+/** Gui kem moi lan bao luot xem. */
+export interface WatchReport {
+  logId: number | null
+  /** So giay da phat THAT ke tu lan bao truoc. */
+  seconds: number
+  /** Dang xem toi giay nao. null = chua phat duoc gi -> server giu vi tri cu. */
+  position: number | null
+  duration: number
 }
 
 // ═══ API cho tre ════════════════════════════════════════════════════
@@ -213,12 +228,16 @@ export const kidApi = {
       quota: Quota
     }>(`/api/kid/channels?profileId=${profileId}`),
 
-  /** Danh sach ke, khong kem video — dung cho hang nut chon chu de. */
-  shelves: (profileId: number) =>
+  /**
+   * Danh sach ke cho hang nut chon chu de. `first` > 0: kem luon chung ay video
+   * cua ke dau tien — trang chu mo ke do truoc, khoi phai goi them mot luot.
+   */
+  shelves: (profileId: number, first = 0) =>
     request<{
       shelves: Array<{ id: number; title: string; emoji: string; color: string; total: number }>
+      first: { shelfId: number; videos: KidVideo[]; total: number } | null
       quota: Quota
-    }>(`/api/kid/shelves?profileId=${profileId}`),
+    }>(`/api/kid/shelves?profileId=${profileId}&first=${first}`),
 
   /**
    * Video da duyet, tron ngau nhien. `seed` quyet dinh thu tu — giu nguyen
@@ -285,16 +304,18 @@ export const kidApi = {
       body: { profileId, videoId },
     }),
 
-  heartbeat: (profileId: number, logId: number | null, seconds: number) =>
+  heartbeat: (profileId: number, report: WatchReport, keepalive = false) =>
     request<{ quota: Quota }>('/api/kid/watch/heartbeat', {
       method: 'POST',
-      body: { profileId, logId, seconds },
+      body: { profileId, ...report },
+      keepalive,
     }),
 
-  watchEnd: (profileId: number, logId: number | null, completed: boolean) =>
+  watchEnd: (profileId: number, report: WatchReport, completed: boolean) =>
     request<{ quota: Quota }>('/api/kid/watch/end', {
       method: 'POST',
-      body: { profileId, logId, completed },
+      body: { profileId, ...report, completed },
+      keepalive: true,
     }),
 
   /** Bao lai rang YouTube tu choi nhung video nay (ma loi 101/150). */

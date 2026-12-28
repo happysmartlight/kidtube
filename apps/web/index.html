@@ -26,6 +26,8 @@
          may chu ngoai ma chan thi man khoi dong ben duoi phai doi Google Fonts
          moi hien — mang cham la man hinh den. Chu doi dang trong luc ngoi sao
          con chay nen khong ai thay. -->
+    <!-- Anh bia video -->
+    <link rel="preconnect" href="https://i.ytimg.com" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -59,7 +61,7 @@
         /* Moi kich thuoc ben duoi tinh bang em: thanh = 30em */
         font-size: 9.5px;
         font-size: clamp(9.5px, 1.4vw, 20px);
-        transition: opacity 350ms ease;
+        transition: opacity 250ms ease;
       }
       #splash.sp-out {
         opacity: 0;
@@ -136,7 +138,7 @@
         height: 100%;
       }
       #splash.sp-done .sp-star {
-        animation: sp-cheer 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+        animation: sp-cheer 0.25s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
       }
       .sp-spark {
         position: absolute;
@@ -271,7 +273,7 @@
         var head = document.getElementById('sp-head')
         var fx = document.getElementById('sp-fx')
 
-        var MIN_MS = 1600
+        var MIN_MS = 650
         // Khong bao gio ket o day: bundle loi / API treo thi van go man nay
         // sau 15s de lo spinner "Đang mở…" cua App ben duoi.
         var GIVE_UP_MS = 15000
@@ -310,8 +312,8 @@
             el.className += ' sp-out'
             setTimeout(function () {
               if (el.parentNode) el.parentNode.removeChild(el)
-            }, 400)
-          }, 380)
+            }, 300)
+          }, 200)
         }
 
         function frame(now) {

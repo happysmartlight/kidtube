@@ -158,6 +158,9 @@ async function main(): Promise<void> {
       decorateReply: true,
       index: ['index.html'],
       list: false,
+      // Gui ban .br / .gz da nen san luc build (plugin precompress trong
+      // vite.config.ts) — Pi khong phai nen lai moi lan co nguoi mo app.
+      preCompressed: true,
       // Vite gan hash vao ten file trong assets/ -> noi dung khong bao gio doi,
       // cache vinh vien. TV (khong co service worker) do phai hoi lai moi lan.
       // index.html, sw.js, manifest van max-age=0 de ban moi den ngay.
@@ -170,7 +173,9 @@ async function main(): Promise<void> {
 
     // Fallback cho client-side routing: moi duong dan khong phai API tra ve index.html
     app.setNotFoundHandler((req, reply) => {
-      if (req.url.startsWith('/api/') || req.url.startsWith('/media/')) {
+      // assets/ cung phai 404 that: tra index.html (200) cho file JS cua ban
+      // build cu thi trinh duyet / service worker nhan HTML thay vi JS.
+      if (/^\/(api|media|assets)\//.test(req.url)) {
         reply.code(404)
         return reply.send({ error: 'Không có endpoint này' })
       }

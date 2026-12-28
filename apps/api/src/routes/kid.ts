@@ -14,6 +14,8 @@ import {
   grantExtraMinutes,
   touchSession,
 } from '../services/timeLimit.js'
+import { clearProgressByLog, resumeSec, saveProgress } from '../services/progress.js'
+import { thumbUrl } from '../services/youtube/resolve.js'
 import { reverifyParent } from './auth.js'
 
 /** Cac muc "cho thêm" tren man het gio. 0 = "cho xem tiep" (gioi han so video). */
@@ -84,12 +86,24 @@ interface RawKidVideo {
   hasLocalRaw: number
 }
 
+/**
+ * Anh bia co VUA (~40 KB) cho luoi cua be.
+ *
+ * DB co the dang luu ban `maxresdefault` / `hq720` (~140 KB moi anh, tu Data API
+ * hoac yt-dlp) — 60 anh mot trang la ~8 MB. Doi luc TRA RA chu khong sua DB:
+ * trang bo me van dung anh goc, va video da nhap tu truoc cung nhe ngay.
+ */
+function kidThumb(r: RawKidVideo): string | null {
+  if (r.thumbnail && /^https?:\/\/i\d*\.ytimg\.com\//.test(r.thumbnail)) return thumbUrl(r.youtubeId)
+  return r.thumbnail
+}
+
 function toKidVideo(r: RawKidVideo): KidVideo {
   return {
     id: r.id,
     youtubeId: r.youtubeId,
     title: r.title,
-    thumbnail: r.thumbnail,
+    thumbnail: kidThumb(r),
     durationSec: r.durationSec,
     channelTitle: r.channelTitle,
     hasLocal: r.hasLocalRaw === 1,
@@ -101,6 +115,42 @@ function requireProfileId(raw: unknown): number {
   if (!Number.isFinite(id) || id <= 0) throw badRequest('Thiếu tham số profileId')
   getProfile(id) // nem 404 neu khong co
   return id
+}
+
+/** Mot trang video cua mot ke. Nguoi goi phai kiem ke nay be DUOC XEM truoc. */
+function shelfPage(
+  shelfId: number,
+  limit: number,
+  offset: number,
+): { videos: KidVideo[]; total: number } {
+  const db = getDb()
+  const videos = db
+    .prepare<{ shelfId: number; lim: number; off: number }, RawKidVideo>(
+      `SELECT ${KID_VIDEO_COLUMNS}
+         FROM shelf_items si
+         JOIN videos v ON v.id = si.video_id
+        WHERE si.shelf_id = @shelfId
+          AND v.status = 'approved'
+          AND (v.embeddable IS NULL OR v.embeddable = 1 OR v.local_path IS NOT NULL)
+        ORDER BY si.position, si.id
+        LIMIT @lim OFFSET @off`,
+    )
+    .all({ shelfId, lim: limit, off: offset })
+    .map(toKidVideo)
+
+  const total =
+    db
+      .prepare<{ shelfId: number }, { n: number }>(
+        `SELECT COUNT(*) AS n
+           FROM shelf_items si
+           JOIN videos v ON v.id = si.video_id
+          WHERE si.shelf_id = @shelfId
+            AND v.status = 'approved'
+            AND (v.embeddable IS NULL OR v.embeddable = 1 OR v.local_path IS NOT NULL)`,
+      )
+      .get({ shelfId })?.n ?? 0
+
+  return { videos, total }
 }
 
 export async function kidRoutes(app: FastifyInstance): Promise<void> {
@@ -128,15 +178,17 @@ export async function kidRoutes(app: FastifyInstance): Promise<void> {
   })
 
   /**
-   * Danh sach ke, KHONG kem video.
+   * Danh sach ke. Chi kem video cua ke DAU TIEN, va chi khi client xin
+   * (`first=60`): trang chu luon mo ke do truoc, gop vao day la bot mot luot cho.
    *
    * Trang chu dung cai nay cho hang nut chon chu de o tren: tre thay ngay
    * co nhung ke nao ma khong phai cuon het ke thu nhat. Rat nhe (chi mot
    * cau COUNT moi ke) nen hien duoc tuc thi, roi video cua ke dang chon
    * lay rieng qua /api/kid/shelf/:id.
    */
-  app.get<{ Querystring: { profileId?: string } }>('/api/kid/shelves', async (req) => {
+  app.get<{ Querystring: { profileId?: string; first?: string } }>('/api/kid/shelves', async (req) => {
     const pid = requireProfileId(req.query.profileId)
+    const firstLimit = Math.min(Math.max(Number(req.query.first ?? 0) || 0, 0), 200)
     const db = getDb()
 
     touchSession(pid)
@@ -166,7 +218,13 @@ export async function kidRoutes(app: FastifyInstance): Promise<void> {
       .all({ pid })
 
     // Ke rong thi khong hien — tre bam vao roi thay trang se thay la.
-    return { shelves: rows.filter((s) => s.total > 0), quota: computeQuota(pid) }
+    const shelves = rows.filter((s) => s.total > 0)
+    const top = shelves[0]
+    return {
+      shelves,
+      first: top && firstLimit > 0 ? { shelfId: top.id, ...shelfPage(top.id, firstLimit, 0) } : null,
+      quota: computeQuota(pid),
+    }
   })
 
   /**
@@ -258,31 +316,7 @@ export async function kidRoutes(app: FastifyInstance): Promise<void> {
 
       touchSession(pid)
 
-      const videos = db
-        .prepare<{ shelfId: number; lim: number; off: number }, RawKidVideo>(
-          `SELECT ${KID_VIDEO_COLUMNS}
-             FROM shelf_items si
-             JOIN videos v ON v.id = si.video_id
-            WHERE si.shelf_id = @shelfId
-              AND v.status = 'approved'
-              AND (v.embeddable IS NULL OR v.embeddable = 1 OR v.local_path IS NOT NULL)
-            ORDER BY si.position, si.id
-            LIMIT @lim OFFSET @off`,
-        )
-        .all({ shelfId, lim: limit, off: offset })
-        .map(toKidVideo)
-
-      const total =
-        db
-          .prepare<{ shelfId: number }, { n: number }>(
-            `SELECT COUNT(*) AS n
-               FROM shelf_items si
-               JOIN videos v ON v.id = si.video_id
-              WHERE si.shelf_id = @shelfId
-                AND v.status = 'approved'
-                AND (v.embeddable IS NULL OR v.embeddable = 1 OR v.local_path IS NOT NULL)`,
-          )
-          .get({ shelfId })?.n ?? 0
+      const { videos, total } = shelfPage(shelfId, limit, offset)
 
       return {
         shelf: { id: shelf.id, title: shelf.title, emoji: shelf.emoji, color: shelf.color },
@@ -565,6 +599,7 @@ export async function kidRoutes(app: FastifyInstance): Promise<void> {
         },
         next: next ? toKidVideo(next) : null,
         related,
+        resumeSec: resumeSec(pid, id),
         autoplay: profile.autoplay === 1,
         autoplayMax: profile.autoplay_max,
       }
@@ -654,8 +689,17 @@ export async function kidRoutes(app: FastifyInstance): Promise<void> {
   /**
    * Heartbeat moi ~15 giay khi dang phat.
    * Server cong don; `seconds` bi kep tran trong timeLimit.addWatchTime.
+   * `position` / `duration` (giay): dang xem toi dau — de xem tiep.
    */
-  app.post<{ Body: { profileId?: number; logId?: number; seconds?: number } }>(
+  app.post<{
+    Body: {
+      profileId?: number
+      logId?: number
+      seconds?: number
+      position?: number
+      duration?: number
+    }
+  }>(
     '/api/kid/watch/heartbeat',
     async (req) => {
       const pid = requireProfileId(req.body?.profileId)
@@ -670,25 +714,46 @@ export async function kidRoutes(app: FastifyInstance): Promise<void> {
             'UPDATE watch_log SET seconds_watched = seconds_watched + ? WHERE id = ? AND profile_id = ?',
           )
           .run(Math.max(0, Math.min(Math.round(seconds), 90)), logId, pid)
+        saveProgress(pid, logId, req.body?.position, req.body?.duration)
       }
 
       return { quota }
     },
   )
 
-  app.post<{ Body: { profileId?: number; logId?: number; completed?: boolean } }>(
+  /** Roi video. `seconds` = phan da xem ma chua kip gui bang heartbeat. */
+  app.post<{
+    Body: {
+      profileId?: number
+      logId?: number
+      completed?: boolean
+      seconds?: number
+      position?: number
+      duration?: number
+    }
+  }>(
     '/api/kid/watch/end',
     async (req) => {
       const pid = requireProfileId(req.body?.profileId)
       const logId = Number(req.body?.logId)
       const completed = req.body?.completed === true
+      const rawSeconds = Number(req.body?.seconds ?? 0)
+      const seconds = Number.isFinite(rawSeconds)
+        ? Math.max(0, Math.min(Math.round(rawSeconds), 90))
+        : 0
+
+      if (seconds > 0) addWatchTime(pid, seconds)
 
       if (Number.isFinite(logId) && logId > 0) {
         getDb()
           .prepare(
-            'UPDATE watch_log SET ended_at = ?, completed = ? WHERE id = ? AND profile_id = ?',
+            `UPDATE watch_log
+                SET ended_at = ?, completed = ?, seconds_watched = seconds_watched + ?
+              WHERE id = ? AND profile_id = ?`,
           )
-          .run(sqlNow(), completed ? 1 : 0, logId, pid)
+          .run(sqlNow(), completed ? 1 : 0, seconds, logId, pid)
+        if (completed) clearProgressByLog(pid, logId)
+        else saveProgress(pid, logId, req.body?.position, req.body?.duration)
       }
 
       // Chi tinh vao gioi han "so video/luot" khi da xem het.

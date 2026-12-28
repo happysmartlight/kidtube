@@ -182,8 +182,15 @@ export function useSpatialNavigation(opts: SpatialOptions = {}): void {
  *
  * Ban phim o che do cam ung van dung duoc: bam mui ten khi chua co gi dang
  * focus thi findNext tra ve phan tu dau tien.
+ *
+ * `prefer`: phan tu nen duoc focus thay vi phan tu dau tien (vd: card cua
+ * video vua xem). Tra null thi ve phan tu dau tien.
  */
-export function useAutoFocus(enabled: boolean, deps: unknown[] = []): void {
+export function useAutoFocus(
+  enabled: boolean,
+  deps: unknown[] = [],
+  prefer?: () => HTMLElement | null,
+): void {
   useEffect(() => {
     if (!enabled || currentMode() !== 'tv') return
     // Doi mot frame de DOM ve xong truoc khi tim element.
@@ -191,7 +198,9 @@ export function useAutoFocus(enabled: boolean, deps: unknown[] = []): void {
       const active = document.activeElement
       // Khong cuop focus neu nguoi dung da tu chon cai gi.
       if (active instanceof HTMLElement && active.matches(SELECTOR)) return
-      focusFirst()
+      const wanted = prefer?.()
+      if (wanted) focusElement(wanted)
+      else focusFirst()
     })
     return () => cancelAnimationFrame(id)
     // eslint-disable-next-line react-hooks/exhaustive-deps

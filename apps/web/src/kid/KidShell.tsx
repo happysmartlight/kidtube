@@ -1,8 +1,10 @@
+import { useLayoutEffect, useRef } from 'react'
 import type { KidProfile, Quota } from '@/lib/api'
 import { formatMinutes } from '@/lib/format'
 import { FocusButton } from '@/ui/Focusable'
 import { ParentGateButton } from '@/ui/ParentGate'
 import { withAlpha } from '@/lib/color'
+import { scrollMemory } from './listMemory'
 
 export type KidTab = 'home' | 'channels'
 
@@ -156,18 +158,42 @@ export function KidShell({
  * hang nut dinh phai co nen DAC de che card cuon qua ben duoi, ma nen dac
  * thi che mat nen chuyen mau dung o phan dam mau nhat (dinh man hinh). Tach
  * ra thi card khong bao gio luon duoi hang nut, nen hang nut trong suot duoc.
+ *
+ * `scrollKey`: nho cho dang cuon theo khoa nay — xem video xong quay ra la dung
+ * cho cu (xem listMemory).
  */
 export function KidPage({
   header,
+  scrollKey,
   children,
 }: {
   header?: React.ReactNode
+  scrollKey?: string
   children: React.ReactNode
 }): React.ReactElement {
+  const ref = useRef<HTMLDivElement>(null)
+
+  // Layout effect: dat cho cuon TRUOC khi trinh duyet ve, khong bi loe dau trang.
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el || scrollKey === undefined) return
+    el.scrollTop = scrollMemory.get(scrollKey) ?? 0
+    // Luoi chua du cao (dang tai) thi cuon khong toi — nho so THAT.
+    scrollMemory.set(scrollKey, el.scrollTop)
+  }, [scrollKey])
+
   return (
     <>
       {header}
-      <div className="scroll-y min-h-0 flex-1">{children}</div>
+      <div
+        ref={ref}
+        className="scroll-y min-h-0 flex-1"
+        onScroll={(e) => {
+          if (scrollKey !== undefined) scrollMemory.set(scrollKey, e.currentTarget.scrollTop)
+        }}
+      >
+        {children}
+      </div>
     </>
   )
 }

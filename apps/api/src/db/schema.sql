@@ -92,6 +92,10 @@ CREATE TABLE IF NOT EXISTS shelf_items (
   UNIQUE (shelf_id, video_id)
 );
 CREATE INDEX IF NOT EXISTS idx_shelfitems_shelf ON shelf_items(shelf_id, position);
+-- Dieu kien HAI TANG CUA (VISIBLE trong routes/kid.ts) hoi "video nay nam trong
+-- ke nao" cho TUNG video. UNIQUE (shelf_id, video_id) khong giup duoc chieu do:
+-- thieu index nay thi moi video quet ca bang (3000 video: 245 ms -> 6 ms).
+CREATE INDEX IF NOT EXISTS idx_shelfitems_video ON shelf_items(video_id);
 
 -- Ke nao cho be nao. KHONG co dong nao cho shelf_id = ke do hien cho MOI be.
 CREATE TABLE IF NOT EXISTS profile_shelves (
@@ -113,6 +117,17 @@ CREATE TABLE IF NOT EXISTS watch_log (
 );
 CREATE INDEX IF NOT EXISTS idx_watchlog_day     ON watch_log(day, profile_id);
 CREATE INDEX IF NOT EXISTS idx_watchlog_profile ON watch_log(profile_id, started_at DESC);
+
+-- === Vi tri dang xem do (de xem tiep) ==================================
+CREATE TABLE IF NOT EXISTS watch_progress (
+  profile_id   INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  video_id     INTEGER NOT NULL REFERENCES videos(id)   ON DELETE CASCADE,
+  position_sec INTEGER NOT NULL,
+  duration_sec INTEGER NOT NULL DEFAULT 0,             -- 0 = chua biet
+  updated_at   TEXT    NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (profile_id, video_id)
+);
+CREATE INDEX IF NOT EXISTS idx_progress_recent ON watch_progress(profile_id, updated_at DESC);
 
 -- === Phien xem (de tinh quota/luot) ===================================
 CREATE TABLE IF NOT EXISTS kid_sessions (

@@ -10,7 +10,12 @@ interface TimeUpProps {
   quota: Quota
   profileId: number
   profileName: string
-  onRecheck: (quota: Quota) => void
+  /**
+   * Da duoc xem tiep. `autoStart` = co nguoi vua bam tai may nay -> video chay
+   * tiep ngay. Tu mo khoa (het luot nghi, bo me cap tu may khac) thi khong: co
+   * the chang ai ngoi do, tu phat tieng la hao gio cua be.
+   */
+  onRecheck: (quota: Quota, autoStart: boolean) => void
   onSwitchProfile: () => void
   onOpenParentGate: () => void
 }
@@ -54,15 +59,26 @@ export function TimeUp({
   }, [onRecheck])
 
   useEffect(() => {
-    const timer = window.setInterval(() => {
+    let cancelled = false
+    const check = (): void => {
+      if (document.visibilityState === 'hidden') return
       void kidApi
         .quota(profileId)
         .then((r) => {
-          if (r.quota.allowed) onRecheckRef.current(r.quota)
+          if (!cancelled && r.quota.allowed) onRecheckRef.current(r.quota, false)
         })
         .catch(() => {})
-    }, 30_000)
-    return () => window.clearInterval(timer)
+    }
+    // Hoi ngay: bo me vua cho them gio trong trang quan tri roi thoat ra day,
+    // hoac tablet vua bat man hinh len — khong bat be doi them 30 giay.
+    check()
+    const timer = window.setInterval(check, 30_000)
+    document.addEventListener('visibilitychange', check)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', check)
+    }
   }, [profileId])
 
   const art = ARTWORK[quota.reason ?? 'daily_limit'] ?? FALLBACK_ART
@@ -113,9 +129,10 @@ export function TimeUp({
               void kidApi
                 .quota(profileId)
                 .then((r) => {
-                  if (r.quota.allowed) onRecheck(r.quota)
+                  if (r.quota.allowed) onRecheck(r.quota, true)
                   else sfx.nope()
                 })
+                .catch(() => sfx.nope())
                 .finally(() => setChecking(false))
             }}
           >
@@ -141,7 +158,7 @@ export function TimeUp({
           reason={quota.reason}
           onGranted={(q) => {
             setGranting(false)
-            onRecheck(q)
+            onRecheck(q, true)
           }}
           onCancel={() => setGranting(false)}
         />

@@ -5,6 +5,7 @@ import { FocusButton } from '@/ui/Focusable'
 import { Shelf } from '@/ui/Shelf'
 import { EmptyState, Spinner } from '@/ui/Spinner'
 import { KidPage } from './KidShell'
+import { discoverMemory, homeMemory, mergeRefreshed, takeOpenedCard } from './listMemory'
 import { SearchButton, SearchPage, useSearchState } from './Search'
 import { type Topic, TopicTabs } from './TopicTabs'
 
@@ -79,15 +80,19 @@ export function Channels({
    * nen truoc day nut "Làm mới" bien mat ngay khi bam roi hien lai (ca hang
    * nut giat qua lai), con nut "Tất cả" thi hien so cua kenh dang chon.
    */
-  const [catalog, setCatalog] = useState<{ channels: Topic[]; total: number } | null>(null)
+  // Vua xem video xong quay ra: ve lai dung cho cu (xem listMemory).
+  const [mem] = useState(() => discoverMemory.get(profileId))
+  const [catalog, setCatalog] = useState<{ channels: Topic[]; total: number } | null>(
+    mem?.catalog ?? null,
+  )
   const search = useSearchState('channels', profileId)
   // 0 = tron toan bo, khong loc kenh.
-  const [sourceId, setSourceId] = useState(0)
-  const [seed, setSeed] = useState(newSeed)
+  const [sourceId, setSourceId] = useState(mem?.sourceId ?? 0)
+  const [seed, setSeed] = useState(() => mem?.seed ?? newSeed())
 
-  const [videos, setVideos] = useState<KidVideo[]>([])
-  const [total, setTotal] = useState(0)
-  const [loading, setLoading] = useState(true)
+  const [videos, setVideos] = useState<KidVideo[]>(mem?.videos ?? [])
+  const [total, setTotal] = useState(mem?.total ?? 0)
+  const [loading, setLoading] = useState(!mem)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -118,13 +123,24 @@ export function Channels({
       })
       .catch((err: unknown) => {
         // Bao loi that, dung gia vo "chua co video" — loi mang khac han viec
-        // bo me chua duyet gi.
-        if (!cancelled) setError(err instanceof ApiError ? err.message : 'Không tải được danh sách')
+        // bo me chua duyet gi. Dang co san danh sach cu thi cu de no.
+        if (!cancelled && !mem) setError(err instanceof ApiError ? err.message : 'Không tải được danh sách')
       })
     return () => {
       cancelled = true
     }
-  }, [profileId])
+  }, [profileId, mem])
+
+  /** Bo video dang hien la cua (kenh, seed) nao. */
+  const listKey = `${sourceId}:${seed}`
+  const loadedKeyRef = useRef(mem ? listKey : null)
+  /** Dang ve tu bo nho: chi hoi lai ngam MOT lan, khong xoa luoi. */
+  const restoringRef = useRef(mem !== undefined)
+
+  useEffect(() => {
+    if (!catalog || loading || loadedKeyRef.current !== listKey) return
+    discoverMemory.set(profileId, { catalog, sourceId, seed, videos, total })
+  }, [profileId, catalog, loading, listKey, sourceId, seed, videos, total])
 
   /**
    * "The he" cua danh sach — tang moi khi doi kenh hoac bam "Làm mới".
@@ -137,22 +153,27 @@ export function Channels({
   useEffect(() => {
     let cancelled = false
     genRef.current++
-    setLoading(true)
-    setLoadingMore(false)
-    setVideos([])
-    setTotal(0)
-    setError(null)
+    const restoring = restoringRef.current
+    restoringRef.current = false
+    if (!restoring) {
+      setLoading(true)
+      setLoadingMore(false)
+      setVideos([])
+      setTotal(0)
+      setError(null)
+    }
 
     kidApi
       .discover(profileId, { seed, sourceId, limit: PAGE })
       .then((r) => {
         if (cancelled) return
-        setVideos(r.videos)
+        loadedKeyRef.current = `${sourceId}:${seed}`
+        setVideos((shown) => (restoring ? mergeRefreshed(r.videos, shown) : r.videos))
         setTotal(r.total)
         onQuotaRef.current(r.quota)
       })
       .catch((err: unknown) => {
-        if (cancelled) return
+        if (cancelled || restoring) return
         setError(err instanceof ApiError ? err.message : 'Không tải được video')
       })
       .finally(() => {
@@ -245,6 +266,7 @@ export function Channels({
 
   return (
     <KidPage
+      scrollKey={`channels:${profileId}:${listKey}`}
       header={
         <TopicTabs
           topics={topics}
@@ -304,7 +326,7 @@ function DiscoverVideos({
   onSelect: (v: KidVideo) => void
   onLoadMore: () => void
 }): React.ReactElement {
-  useAutoFocus(videos.length > 0, [sourceId])
+  useAutoFocus(videos.length > 0, [sourceId], takeOpenedCard)
 
   if (loading) return <Spinner label="Đang tải…" />
 
@@ -360,14 +382,16 @@ function TopicBrowser({
   onSelect: (v: KidVideo) => void
   onQuota: (quota: Quota) => void
 }): React.ReactElement {
-  const [topics, setTopics] = useState<Topic[] | null>(null)
+  // Vua xem video xong quay ra: ve lai dung ke, dung video cu (xem listMemory).
+  const [mem] = useState(() => homeMemory.get(profileId))
+  const [topics, setTopics] = useState<Topic[] | null>(mem?.topics ?? null)
   const search = useSearchState('home', profileId)
-  const [selectedId, setSelectedId] = useState<number | null>(null)
-  const [videos, setVideos] = useState<KidVideo[]>([])
-  const [total, setTotal] = useState(0)
+  const [selectedId, setSelectedId] = useState<number | null>(mem?.selectedId ?? null)
+  const [videos, setVideos] = useState<KidVideo[]>(mem?.videos ?? [])
+  const [total, setTotal] = useState(mem?.total ?? 0)
   // Bat dau la `true`: ngay sau khi danh sach chu de ve, co dung mot lan
   // render ma video chua kip tai — de `false` thi tre thay loe mot luoi rong.
-  const [loadingVideos, setLoadingVideos] = useState(true)
+  const [loadingVideos, setLoadingVideos] = useState(!mem)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -384,30 +408,46 @@ function TopicBrowser({
     onQuotaRef.current = onQuota
   }, [onQuota])
 
+  /** Video dang hien la cua ke nao. */
+  const loadedIdRef = useRef<number | null>(mem?.selectedId ?? null)
+  /** Dang ve tu bo nho: chi hoi lai ngam MOT lan, khong xoa luoi. */
+  const restoringRef = useRef(mem !== undefined)
+  /** Video ke dau tien, ve cung danh sach ke. */
+  const preloadRef = useRef<{ shelfId: number; videos: KidVideo[]; total: number } | null>(null)
+
+  useEffect(() => {
+    if (!topics || selectedId === null || loadingVideos) return
+    if (loadedIdRef.current !== selectedId) return
+    homeMemory.set(profileId, { topics, selectedId, videos, total })
+  }, [profileId, topics, selectedId, loadingVideos, videos, total])
+
   // ─── Lay danh sach chu de ────────────────────────────────────────
+  // (Doi be thi ca TopicBrowser duoc dung lai — `key` trong Home.)
   useEffect(() => {
     let cancelled = false
-    setTopics(null)
-    setSelectedId(null)
-    setError(null)
 
     kidApi
-      .shelves(profileId)
+      .shelves(profileId, mem ? 0 : PAGE)
       .then((r) => {
         if (cancelled) return
+        preloadRef.current = r.first
         setTopics(r.shelves)
-        setSelectedId(r.shelves[0]?.id ?? null)
+        // Giu ke dang xem, tru khi bo me vua tat / xoa no.
+        setSelectedId((cur) =>
+          cur !== null && r.shelves.some((s) => s.id === cur) ? cur : (r.shelves[0]?.id ?? null),
+        )
         onQuotaRef.current(r.quota)
       })
       .catch((err: unknown) => {
-        if (cancelled) return
+        // Dang co san danh sach cu thi cu de no, dung thay bang man bao loi.
+        if (cancelled || mem) return
         setError(err instanceof ApiError ? err.message : 'Không tải được danh sách')
       })
 
     return () => {
       cancelled = true
     }
-  }, [profileId])
+  }, [profileId, mem])
 
   // ─── Lay video cua chu de dang chon ──────────────────────────────
   const fetchPage = useCallback(
@@ -429,20 +469,36 @@ function TopicBrowser({
     if (selectedId === null) return
     let cancelled = false
     genRef.current++
-    setLoadingVideos(true)
-    setLoadingMore(false)
-    setVideos([])
-    setTotal(0)
+
+    const preload = preloadRef.current
+    preloadRef.current = null
+    if (preload?.shelfId === selectedId) {
+      loadedIdRef.current = selectedId
+      setVideos(preload.videos)
+      setTotal(preload.total)
+      setLoadingVideos(false)
+      return
+    }
+
+    const restoring = restoringRef.current
+    restoringRef.current = false
+    if (!restoring) {
+      setLoadingVideos(true)
+      setLoadingMore(false)
+      setVideos([])
+      setTotal(0)
+    }
 
     fetchPage(selectedId, 0)
       .then((r) => {
         if (cancelled) return
-        setVideos(r.videos)
+        loadedIdRef.current = selectedId
+        setVideos((shown) => (restoring ? mergeRefreshed(r.videos, shown) : r.videos))
         setTotal(r.total)
         onQuotaRef.current(r.quota)
       })
       .catch((err: unknown) => {
-        if (cancelled) return
+        if (cancelled || restoring) return
         setError(err instanceof ApiError ? err.message : 'Không tải được video')
       })
       .finally(() => {
@@ -521,6 +577,7 @@ function TopicBrowser({
 
   return (
     <KidPage
+      scrollKey={`home:${profileId}:${current.id}`}
       header={
         <TopicTabs
           topics={topics}
@@ -566,7 +623,7 @@ function TopicVideos({
 }): React.ReactElement {
   // Chi dat focus lan dau vao chu de — khong cuop focus khi tre bam doi ke,
   // vi luc do tre dang o tren hang nut va con muon bam tiep.
-  useAutoFocus(videos.length > 0, [topic.id])
+  useAutoFocus(videos.length > 0, [topic.id], takeOpenedCard)
 
   if (loading) return <Spinner label="Đang tải…" />
 
