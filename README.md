@@ -88,6 +88,8 @@ tháng sau đăng gì bạn không kiểm soát được.
   dấu, video sát nhất lên đầu — cho bé biết chữ hoặc bố mẹ tìm giúp
 - **Xem tiếp đúng chỗ dở**: hết giờ mà bố mẹ cho thêm, tải lại trang, hôm sau
   hay đổi máy đều mở lại đúng đoạn đang xem (nhớ riêng từng bé)
+- Hàng **▶️ Xem tiếp** trên đầu Trang chủ: video bé đang xem dở, có vạch đỏ báo
+  đã xem tới đâu; xem hết là tự biến khỏi hàng
 - Sắp hết giờ thì gấu bông báo trước ngay trên video, không cắt ngang đột ngột
 - Không thoát ra YouTube được: overlay chặn 100% click vào iframe
 

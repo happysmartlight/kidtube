@@ -7,6 +7,8 @@ interface VideoCardProps {
   ringColor?: string
   showDuration?: boolean
   showDownloadBadge?: boolean
+  /** Da xem toi dau (0..1) — vach do duoi anh, nhu YouTube. */
+  progress?: number | null
   onSelect: (video: KidVideo) => void
 }
 
@@ -15,6 +17,7 @@ export function VideoCard({
   ringColor,
   showDuration = true,
   showDownloadBadge = true,
+  progress = null,
   onSelect,
 }: VideoCardProps): React.ReactElement {
   return (
@@ -57,6 +60,13 @@ export function VideoCard({
         {showDuration && video.durationSec ? (
           <span className="absolute right-2 bottom-2 rounded-lg bg-black/75 px-2 py-0.5 text-sm font-bold tabular-nums backdrop-blur-sm">
             {formatDuration(video.durationSec)}
+          </span>
+        ) : null}
+
+        {progress !== null ? (
+          <span className="kcard-progress" aria-hidden="true">
+            {/* It nhat 4%: vua xem mot chut van phai thay co vach. */}
+            <span style={{ width: `${Math.max(4, progress * 100)}%` }} />
           </span>
         ) : null}
       </div>

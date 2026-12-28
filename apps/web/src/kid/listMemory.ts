@@ -1,4 +1,4 @@
-import type { KidVideo } from '@/lib/api'
+import type { KidVideo, ResumeVideo } from '@/lib/api'
 import type { Topic } from './TopicTabs'
 
 /**
@@ -13,6 +13,7 @@ import type { Topic } from './TopicTabs'
  */
 export interface HomeMemory {
   topics: Topic[]
+  resume: ResumeVideo[]
   selectedId: number
   videos: KidVideo[]
   total: number
@@ -34,16 +35,26 @@ export const discoverMemory = new Map<number, DiscoverMemory>()
 export const scrollMemory = new Map<string, number>()
 
 let lastOpened: number | null = null
+let openedFromResume = false
 
 /** Be vua mo video nay tu luoi — luc quay ra remote TV dat focus lai dung no. */
 export function rememberOpened(videoId: number): void {
   lastOpened = videoId
+  openedFromResume = false
+}
+
+/** Goi NGAY SAU khi mo: video duoc mo tu hang "Xem tiếp", khong phai tu ke. */
+export function markOpenedFromResume(): void {
+  openedFromResume = true
 }
 
 /** Card cua video vua mo, neu con trong luoi. Chi dung MOT lan. */
 export function takeOpenedCard(): HTMLElement | null {
   if (lastOpened === null) return null
-  const el = document.querySelector<HTMLElement>(`.kgrid [data-video-id="${lastOpened}"]`)
+  // Video vua xem gio nam o CA hang "Xem tiếp" lan trong ke: phai ve dung cho
+  // da bam, khong thi dang o cuoi ke ma bi keo tuot len dau trang.
+  const area = openedFromResume ? '[data-resume-row]' : '.kgrid:not([data-resume-row])'
+  const el = document.querySelector<HTMLElement>(`${area} [data-video-id="${lastOpened}"]`)
   lastOpened = null
   return el
 }

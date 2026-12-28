@@ -1,11 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ApiError, type KidConfig, type KidVideo, kidApi, type Quota } from '@/lib/api'
+import {
+  afterLeavingVideo,
+  ApiError,
+  type KidConfig,
+  type KidVideo,
+  kidApi,
+  type Quota,
+  type ResumeVideo,
+} from '@/lib/api'
 import { useAutoFocus } from '@/nav/spatial'
 import { FocusButton } from '@/ui/Focusable'
 import { Shelf } from '@/ui/Shelf'
 import { EmptyState, Spinner } from '@/ui/Spinner'
 import { KidPage } from './KidShell'
 import { discoverMemory, homeMemory, mergeRefreshed, takeOpenedCard } from './listMemory'
+import { ResumeRow } from './ResumeRow'
 import { SearchButton, SearchPage, useSearchState } from './Search'
 import { type Topic, TopicTabs } from './TopicTabs'
 
@@ -385,6 +394,7 @@ function TopicBrowser({
   // Vua xem video xong quay ra: ve lai dung ke, dung video cu (xem listMemory).
   const [mem] = useState(() => homeMemory.get(profileId))
   const [topics, setTopics] = useState<Topic[] | null>(mem?.topics ?? null)
+  const [resume, setResume] = useState<ResumeVideo[]>(mem?.resume ?? [])
   const search = useSearchState('home', profileId)
   const [selectedId, setSelectedId] = useState<number | null>(mem?.selectedId ?? null)
   const [videos, setVideos] = useState<KidVideo[]>(mem?.videos ?? [])
@@ -418,19 +428,20 @@ function TopicBrowser({
   useEffect(() => {
     if (!topics || selectedId === null || loadingVideos) return
     if (loadedIdRef.current !== selectedId) return
-    homeMemory.set(profileId, { topics, selectedId, videos, total })
-  }, [profileId, topics, selectedId, loadingVideos, videos, total])
+    homeMemory.set(profileId, { topics, resume, selectedId, videos, total })
+  }, [profileId, topics, resume, selectedId, loadingVideos, videos, total])
 
   // ─── Lay danh sach chu de ────────────────────────────────────────
   // (Doi be thi ca TopicBrowser duoc dung lai — `key` trong Home.)
   useEffect(() => {
     let cancelled = false
 
-    kidApi
-      .shelves(profileId, mem ? 0 : PAGE)
+    afterLeavingVideo()
+      .then(() => kidApi.shelves(profileId, mem ? 0 : PAGE))
       .then((r) => {
         if (cancelled) return
         preloadRef.current = r.first
+        setResume(r.resume)
         setTopics(r.shelves)
         // Giu ke dang xem, tru khi bo me vua tat / xoa no.
         setSelectedId((cur) =>
@@ -590,6 +601,9 @@ function TopicBrowser({
     >
       <TopicVideos
         topic={current}
+        // Chi o ke DAU TIEN (trang chu vua mo la thay): lap lai o moi ke thi
+        // bam sang ke nao cung thay cung mot hang, lap mat video cua ke do.
+        resume={current.id === topics[0]?.id ? resume : []}
         videos={videos}
         total={total}
         loading={loadingVideos}
@@ -604,6 +618,7 @@ function TopicBrowser({
 
 function TopicVideos({
   topic,
+  resume,
   videos,
   total,
   loading,
@@ -613,6 +628,7 @@ function TopicVideos({
   onLoadMore,
 }: {
   topic: Topic
+  resume: ResumeVideo[]
   videos: KidVideo[]
   total: number
   loading: boolean
@@ -629,7 +645,17 @@ function TopicVideos({
 
   return (
     <div className="pb-6">
-      {/* Khong co tieu de: nut dang sang o tren da ghi ten chu de roi. */}
+      {resume.length > 0 ? (
+        <>
+          <ResumeRow videos={resume} config={config} onSelect={onSelect} />
+          {/* Co hang tren thi luoi duoi can ten rieng, khong thi nhin nhu mot. */}
+          <h2 className="krow-title">
+            <span aria-hidden="true">{topic.emoji}</span> {topic.title}
+          </h2>
+        </>
+      ) : null}
+
+      {/* Binh thuong khong co tieu de: nut dang sang o tren da ghi ten chu de. */}
       <Shelf
         color={topic.color}
         videos={videos}

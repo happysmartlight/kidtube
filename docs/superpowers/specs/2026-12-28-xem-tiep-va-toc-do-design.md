@@ -20,8 +20,13 @@ lại video, xem lại từ đầu. Mở app và mở tab Kênh cũng chậm.
   trang bố mẹ khỏi gói JS của bé, gộp lời gọi lúc mở app, ảnh bìa cỡ vừa, màn
   khởi động khoảng 1 giây, player báo thời gian 4 lần/giây.
 
+## Hàng "Xem tiếp" (làm ngay sau đó)
+Đầu Trang chủ, chỉ ở kệ đầu tiên, đúng một hàng theo số cột màn hình, không cuộn
+ngang. Mới xem nhất trước, tối đa 8, bỏ video dở quá 30 ngày. Vẫn qua hai tầng
+cửa. Dữ liệu về cùng `/api/kid/shelves`, không thêm lượt gọi.
+
 ## Không làm trong đợt này
-Hàng "Xem tiếp", giới hạn theo thứ trong tuần, sao lưu tự động, Telegram, sticker.
+Giới hạn theo thứ trong tuần, sao lưu tự động, Telegram, sticker.
 
 ## Cách đã cân nhắc
 | Cách | Đánh đổi |

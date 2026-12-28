@@ -25,6 +25,10 @@ const KID_GRANT_MINUTES = [0, 15, 30, 60]
 const RELATED_MAX = 12
 const RELATED_SAME_SOURCE = 6
 
+/** Hang "Xem tiếp": toi da may video, va xem do qua bao nhieu ngay thi thoi nhac. */
+const RESUME_MAX = 8
+const RESUME_DAYS = 30
+
 /**
  * HAI TANG CUA (nguyen tac P1):
  *   1. video.status = 'approved'  — bo me da duyet tung cai
@@ -117,6 +121,32 @@ function requireProfileId(raw: unknown): number {
   return id
 }
 
+/**
+ * Video be dang xem do, moi xem nhat truoc. Van qua HAI TANG CUA: bo me go
+ * video khoi ke thi no bien khoi day ngay. Xem het / gan het thi khong con dong
+ * nao trong watch_progress (services/progress.ts) nen tu roi khoi hang.
+ */
+function resumeVideos(pid: number): Array<KidVideo & { progress: number | null }> {
+  return getDb()
+    .prepare<{ pid: number; since: string; lim: number }, RawKidVideo & { pos: number; dur: number }>(
+      `SELECT ${KID_VIDEO_COLUMNS},
+              wp.position_sec AS pos,
+              COALESCE(NULLIF(wp.duration_sec, 0), v.duration_sec, 0) AS dur
+         FROM watch_progress wp
+         JOIN videos v ON v.id = wp.video_id
+        WHERE wp.profile_id = @pid
+          AND wp.updated_at >= datetime('now', @since)
+          AND ${VISIBLE}
+        ORDER BY wp.updated_at DESC, v.id DESC
+        LIMIT @lim`,
+    )
+    .all({ pid, since: `-${RESUME_DAYS} days`, lim: RESUME_MAX })
+    .map((r) => ({
+      ...toKidVideo(r),
+      progress: r.dur > 0 ? Math.min(1, r.pos / r.dur) : null,
+    }))
+}
+
 /** Mot trang video cua mot ke. Nguoi goi phai kiem ke nay be DUOC XEM truoc. */
 function shelfPage(
   shelfId: number,
@@ -180,6 +210,7 @@ export async function kidRoutes(app: FastifyInstance): Promise<void> {
   /**
    * Danh sach ke. Chi kem video cua ke DAU TIEN, va chi khi client xin
    * (`first=60`): trang chu luon mo ke do truoc, gop vao day la bot mot luot cho.
+   * `resume` = hang "Xem tiếp" tren dau trang chu.
    *
    * Trang chu dung cai nay cho hang nut chon chu de o tren: tre thay ngay
    * co nhung ke nao ma khong phai cuon het ke thu nhat. Rat nhe (chi mot
@@ -222,6 +253,7 @@ export async function kidRoutes(app: FastifyInstance): Promise<void> {
     const top = shelves[0]
     return {
       shelves,
+      resume: resumeVideos(pid),
       first: top && firstLimit > 0 ? { shelfId: top.id, ...shelfPage(top.id, firstLimit, 0) } : null,
       quota: computeQuota(pid),
     }

@@ -1142,6 +1142,39 @@ body {
   scrollbar-color: var(--card-hi) transparent;
 }
 
+/* ═══ Hang "Xem tiếp" tren trang chu ══════════════════════════════ */
+.krow-title {
+  padding: 4px var(--safe-pad) 0;
+  font-size: calc(var(--font-title) * 1.1);
+  line-height: 1.3;
+  font-weight: 800;
+}
+/* Tieu de da cach roi — khoi them nguyen mot nhip luoi nua. */
+.krow-title + .kgrid,
+.krow-title + section > .kgrid {
+  padding-top: calc(var(--gap-card) * 0.5);
+}
+/* Dien thoai doc: luoi chi co 1 cot -> hang nay thanh MOT card to dung, day het
+   video xuong duoi. Chia doi cho hai video nho canh nhau. */
+@media (max-width: 480px) {
+  .kgrid[data-resume-row] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.kcard-progress {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.35);
+}
+.kcard-progress > span {
+  display: block;
+  height: 100%;
+  background: #ff0033;
+}
+
 /* ═══ Xem tiep sau khi mo khoa ═══════════════════════════════════ */
 .kresume {
   position: relative;

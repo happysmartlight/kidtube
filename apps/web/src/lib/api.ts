@@ -119,6 +119,11 @@ export interface KidVideo {
   hasLocal: boolean
 }
 
+/** Video xem do. `progress` 0..1, null khi chua biet do dai. */
+export interface ResumeVideo extends KidVideo {
+  progress: number | null
+}
+
 /** Mot trang video cua mot ke hoac mot kenh. */
 export interface KidShelfPage {
   shelf: { id: number; title: string; emoji: string; color: string }
@@ -196,6 +201,17 @@ export interface WatchReport {
   duration: number
 }
 
+/** Lan bao "roi video" gan nhat, dang tren duong toi server. */
+let leaving: Promise<unknown> = Promise.resolve()
+
+/**
+ * Doi lan bao do xong (toi da 1 giay). Trang chu hoi danh sach "Xem tiếp" ngay
+ * khi be vua roi video — hoi truoc khi server ghi vi tri thi thieu dung cai do.
+ */
+export function afterLeavingVideo(): Promise<unknown> {
+  return Promise.race([leaving, new Promise((r) => window.setTimeout(r, 1000))])
+}
+
 // ═══ API cho tre ════════════════════════════════════════════════════
 
 export const kidApi = {
@@ -236,6 +252,7 @@ export const kidApi = {
     request<{
       shelves: Array<{ id: number; title: string; emoji: string; color: string; total: number }>
       first: { shelfId: number; videos: KidVideo[]; total: number } | null
+      resume: ResumeVideo[]
       quota: Quota
     }>(`/api/kid/shelves?profileId=${profileId}&first=${first}`),
 
@@ -311,12 +328,15 @@ export const kidApi = {
       keepalive,
     }),
 
-  watchEnd: (profileId: number, report: WatchReport, completed: boolean) =>
-    request<{ quota: Quota }>('/api/kid/watch/end', {
+  watchEnd: (profileId: number, report: WatchReport, completed: boolean) => {
+    const sent = request<{ quota: Quota }>('/api/kid/watch/end', {
       method: 'POST',
       body: { profileId, ...report, completed },
       keepalive: true,
-    }),
+    })
+    leaving = sent.catch(() => {})
+    return sent
+  },
 
   /** Bao lai rang YouTube tu choi nhung video nay (ma loi 101/150). */
   reportEmbedBlocked: (profileId: number, videoId: number) =>
